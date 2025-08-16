@@ -2,7 +2,7 @@
     "tabs": {
         "00": {
             "tab_id": "00",
-            "cwd": "/workspace/dashboard",
+            "cwd": "/workspace/sales-backend",
             "observer": {
                 "block": "Terminal",
                 "uuid": "55ef76af-4d23-4b07-ae5c-922fb963ba10",
