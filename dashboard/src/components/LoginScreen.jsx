@@ -37,20 +37,42 @@ const LoginScreen = ({ onLogin }) => {
     setLoading(true);
 
     try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const userData = {
-        name: formData.name,
-        mobile: formData.mobile,
-        organizationId: formData.organizationId,
-        organizationName: 'TechCorp Solutions',
-        zoneId: formData.zoneId,
-        storeId: formData.storeId,
-        loginTime: new Date().toISOString()
-      };
+      // Try API call first, fallback to localStorage if API is unavailable
+      try {
+        const apiService = (await import('../services/api')).default;
+        const response = await apiService.login({
+          name: formData.name,
+          mobile: formData.mobile,
+          organizationId: formData.organizationId,
+          zoneId: formData.zoneId,
+          storeId: formData.storeId
+        });
 
-      onLogin(userData);
+        const userData = {
+          ...response.user,
+          loginTime: new Date().toISOString(),
+          useAPI: true
+        };
+
+        onLogin(userData);
+      } catch (apiError) {
+        console.warn('API unavailable, using localStorage:', apiError);
+        
+        // Fallback to localStorage
+        const userData = {
+          id: `local_${Date.now()}`,
+          name: formData.name,
+          mobile: formData.mobile,
+          organizationId: formData.organizationId,
+          organizationName: 'TechCorp Solutions',
+          zoneId: formData.zoneId,
+          storeId: formData.storeId,
+          loginTime: new Date().toISOString(),
+          useAPI: false
+        };
+
+        onLogin(userData);
+      }
     } catch (err) {
       setError('Authentication failed. Please try again.');
     } finally {

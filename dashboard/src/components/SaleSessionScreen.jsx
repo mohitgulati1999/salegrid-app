@@ -64,7 +64,7 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
     }, 1000);
   };
 
-  const endSession = () => {
+  const endSession = async () => {
     setSessionActive(false);
     setRecording(false);
     
@@ -78,18 +78,40 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
 
     // Save session data
     const sessionData = {
-      id: Date.now(),
+      salespersonId: user.id,
       customerName,
       customerPhone,
       transcript,
       duration: sessionTime,
+      organizationId: user.organizationId,
+      zoneId: user.zoneId,
+      storeId: user.storeId
+    };
+
+    if (user?.useAPI) {
+      try {
+        const apiService = (await import('../services/api')).default;
+        await apiService.createSession(sessionData);
+      } catch (error) {
+        console.warn('Failed to save to API, using localStorage:', error);
+        // Fallback to localStorage
+        saveToLocalStorage(sessionData);
+      }
+    } else {
+      saveToLocalStorage(sessionData);
+    }
+  };
+
+  const saveToLocalStorage = (sessionData) => {
+    const localSessionData = {
+      id: Date.now(),
+      ...sessionData,
       date: new Date().toISOString(),
       salesperson: user.name
     };
 
-    // Save to localStorage
     const existingSessions = JSON.parse(localStorage.getItem('saleSessions') || '[]');
-    existingSessions.push(sessionData);
+    existingSessions.push(localSessionData);
     localStorage.setItem('saleSessions', JSON.stringify(existingSessions));
 
     // Update stats
@@ -119,9 +141,36 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
     setAnalyzing(true);
     
     try {
-      // Simulate API call to backend for analysis
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      setAnalysisReady(true);
+      if (user?.useAPI) {
+        // Try API analysis
+        try {
+          const apiService = (await import('../services/api')).default;
+          // First create session if not already done
+          const sessionData = {
+            salespersonId: user.id,
+            customerName,
+            customerPhone,
+            transcript,
+            duration: sessionTime,
+            organizationId: user.organizationId,
+            zoneId: user.zoneId,
+            storeId: user.storeId
+          };
+          
+          const sessionResponse = await apiService.createSession(sessionData);
+          await apiService.analyzeSession(sessionResponse.session.id);
+          setAnalysisReady(true);
+        } catch (apiError) {
+          console.warn('API analysis failed, using mock analysis:', apiError);
+          // Fallback to mock analysis
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          setAnalysisReady(true);
+        }
+      } else {
+        // Simulate API call to backend for analysis
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        setAnalysisReady(true);
+      }
     } catch (error) {
       console.error('Analysis failed:', error);
       alert('Analysis failed. Please try again.');

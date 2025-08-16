@@ -17,12 +17,31 @@ const Dashboard = ({ user, onNavigate, onLogout }) => {
   ]);
 
   useEffect(() => {
-    // Load stats from localStorage or API
-    const savedStats = localStorage.getItem('salesStats');
-    if (savedStats) {
-      setStats(JSON.parse(savedStats));
-    }
-  }, []);
+    const loadStats = async () => {
+      if (user?.useAPI && user?.id) {
+        try {
+          const apiService = (await import('../services/api')).default;
+          const response = await apiService.getSessionStats(user.id);
+          setStats(response.stats);
+        } catch (error) {
+          console.warn('Failed to load stats from API, using localStorage:', error);
+          // Fallback to localStorage
+          const savedStats = localStorage.getItem('salesStats');
+          if (savedStats) {
+            setStats(JSON.parse(savedStats));
+          }
+        }
+      } else {
+        // Load from localStorage
+        const savedStats = localStorage.getItem('salesStats');
+        if (savedStats) {
+          setStats(JSON.parse(savedStats));
+        }
+      }
+    };
+
+    loadStats();
+  }, [user]);
 
   const StatCard = ({ title, value, icon: Icon, color = "blue" }) => (
     <div className={`bg-white p-6 rounded-lg shadow-md border-l-4 border-${color}-500`}>
