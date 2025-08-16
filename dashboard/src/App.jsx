@@ -34,9 +34,15 @@ function App() {
   };
 
   const navigateToScreen = (screen, data = null) => {
-    if (screen === 'analytics' && data) {
-      setSelectedCustomer(data.customer);
-      setSelectedSession(data.session);
+    if (screen === 'analytics') {
+      if (data) {
+        setSelectedCustomer(data.customer);
+        setSelectedSession(data.session);
+      } else {
+        // If no data, keep previous selection or set to null
+        setSelectedCustomer(selectedCustomer);
+        setSelectedSession(selectedSession);
+      }
     }
     setCurrentScreen(screen);
   };

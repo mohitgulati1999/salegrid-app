@@ -1,8 +1,11 @@
 // API configuration and service functions for Sales Analytics Pro
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = 'http://localhost:5000/api';
 
 class ApiService {
+  async getCustomerAnalytics(customerId) {
+    return this.request(`/analytics/customer/${customerId}`);
+  }
   constructor() {
     this.baseURL = API_BASE_URL;
   }
@@ -66,6 +69,10 @@ class ApiService {
 
   // Customer endpoints
   async getCustomers(params = {}) {
+    // Always include salespersonId if available
+    if (params.salespersonId) {
+      params.salespersonId = params.salespersonId;
+    }
     const queryString = new URLSearchParams(params).toString();
     return this.request(`/customers?${queryString}`);
   }

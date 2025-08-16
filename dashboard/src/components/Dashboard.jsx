@@ -18,11 +18,14 @@ const Dashboard = ({ user, onNavigate, onLogout }) => {
 
   useEffect(() => {
     const loadStats = async () => {
-      if (user?.useAPI && user?.id) {
+      if (user?.id) {
         try {
           const apiService = (await import('../services/api')).default;
-          const response = await apiService.getSessionStats(user.id);
-          setStats(response.stats);
+          const response = await apiService.getAnalyticsStats(user.id);
+          setStats({
+            ...response.stats,
+            totalSessions: response.stats.totalAnalyzed || 0
+          });
         } catch (error) {
           console.warn('Failed to load stats from API, using localStorage:', error);
           // Fallback to localStorage
@@ -78,7 +81,7 @@ const Dashboard = ({ user, onNavigate, onLogout }) => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Main Action Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
           <button
             onClick={() => onNavigate('saleSession')}
             className="flex items-center justify-center p-6 bg-blue-600 text-white rounded-lg shadow-md hover:bg-blue-700 transition-colors"
@@ -86,15 +89,6 @@ const Dashboard = ({ user, onNavigate, onLogout }) => {
             <Play className="h-6 w-6 mr-3" />
             Start Sale Session
           </button>
-          
-          <button
-            onClick={() => onNavigate('analytics')}
-            className="flex items-center justify-center p-6 bg-green-600 text-white rounded-lg shadow-md hover:bg-green-700 transition-colors"
-          >
-            <BarChart3 className="h-6 w-6 mr-3" />
-            Analytics
-          </button>
-          
           <button
             onClick={() => onNavigate('customers')}
             className="flex items-center justify-center p-6 bg-purple-600 text-white rounded-lg shadow-md hover:bg-purple-700 transition-colors"
