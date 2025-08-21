@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Play, Square, ArrowLeft, BarChart3, Users, Clock, Phone, User } from 'lucide-react';
+import { Mic, MicOff, Play, Square, ArrowLeft, BarChart3, Users, Clock, Phone, User, CheckCircle } from 'lucide-react';
+import apiService from '../services/api';
 
 const SaleSessionScreen = ({ user, onNavigate }) => {
   const [customerName, setCustomerName] = useState('');
@@ -9,6 +10,7 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
   const [transcript, setTranscript] = useState('');
   const [sessionTime, setSessionTime] = useState(0);
   const [analysisReady, setAnalysisReady] = useState(false);
+  const [sessionSaved, setSessionSaved] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   
   const recognition = useRef(null);
@@ -23,17 +25,17 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
       recognition.current.interimResults = true;
       recognition.current.lang = 'en-US';
 
-      recognition.current.onresult = (event) => {
-        let finalTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript + ' ';
-          }
-        }
-        if (finalTranscript) {
-          setTranscript(prev => prev + finalTranscript);
-        }
-      };
+          recognition.current.onresult = (event) => {
+            let finalTranscript = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              if (event.results[i].isFinal) {
+                finalTranscript += event.results[i][0].transcript;
+              }
+            }
+            if (finalTranscript) {
+              setTranscript(prev => prev + finalTranscript);
+            }
+          };
 
       recognition.current.onerror = (event) => {
         console.error('Speech recognition error:', event.error);
@@ -52,30 +54,38 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
       alert('Please fill in customer details');
       return;
     }
-    
     setSessionActive(true);
     setSessionTime(0);
     setTranscript('');
-    setAnalysisReady(false);
-    
+    setRecording(true);
     // Start timer
     intervalRef.current = setInterval(() => {
-      setSessionTime(prev => prev + 1);
+      setSessionTime((prev) => prev + 1);
     }, 1000);
+    // Start mic recording automatically
+    if (recognition.current) {
+      recognition.current.start();
+    }
   };
 
   const endSession = async () => {
     setSessionActive(false);
     setRecording(false);
-    
     if (recognition.current) {
       recognition.current.stop();
     }
-    
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
     }
-
+    // Validate required fields
+    if (!user?.id || !customerName.trim() || !customerPhone.trim()) {
+      alert('Please ensure all required fields are filled before ending the session.');
+      return;
+    }
+    if (!transcript.trim()) {
+      alert('No conversation recorded. Please speak into the mic before ending the session.');
+      return;
+    }
     // Save session data
     const sessionData = {
       salespersonId: user.id,
@@ -87,38 +97,29 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
       zoneId: user.zoneId,
       storeId: user.storeId
     };
-
-    if (user?.useAPI) {
-      try {
-        const apiService = (await import('../services/api')).default;
-        await apiService.createSession(sessionData);
-      } catch (error) {
-        console.warn('Failed to save to API, using localStorage:', error);
-        // Fallback to localStorage
-        saveToLocalStorage(sessionData);
-      }
-    } else {
-      saveToLocalStorage(sessionData);
+    console.log('Saving session to backend:', sessionData);
+    try {
+      const sessionResponse = await apiService.createSession(sessionData);
+      // Automatically analyze session after saving
+      setSessionSaved(true);
+      setAnalyzing(true);
+      await apiService.analyzeSession(sessionResponse.session.id);
+      setAnalysisReady({
+        session: sessionResponse.session,
+        customer: {
+          name: customerName,
+          phone: customerPhone,
+          id: sessionResponse.session.customer // If backend returns customer id
+        }
+      });
+    } catch (error) {
+      alert('Failed to save session or analyze. Please check your connection and try again.');
+    } finally {
+      setAnalyzing(false);
     }
   };
 
-  const saveToLocalStorage = (sessionData) => {
-    const localSessionData = {
-      id: Date.now(),
-      ...sessionData,
-      date: new Date().toISOString(),
-      salesperson: user.name
-    };
-
-    const existingSessions = JSON.parse(localStorage.getItem('saleSessions') || '[]');
-    existingSessions.push(localSessionData);
-    localStorage.setItem('saleSessions', JSON.stringify(existingSessions));
-
-    // Update stats
-    const stats = JSON.parse(localStorage.getItem('salesStats') || '{"totalSessions": 0, "bestPerformance": 0, "worstPerformance": 0}');
-    stats.totalSessions += 1;
-    localStorage.setItem('salesStats', JSON.stringify(stats));
-  };
+  // ...existing code...
 
   const toggleRecording = () => {
     if (!sessionActive) return;
@@ -139,38 +140,30 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
     }
 
     setAnalyzing(true);
-    
     try {
-      if (user?.useAPI) {
-        // Try API analysis
-        try {
-          const apiService = (await import('../services/api')).default;
-          // First create session if not already done
-          const sessionData = {
-            salespersonId: user.id,
-            customerName,
-            customerPhone,
-            transcript,
-            duration: sessionTime,
-            organizationId: user.organizationId,
-            zoneId: user.zoneId,
-            storeId: user.storeId
-          };
-          
-          const sessionResponse = await apiService.createSession(sessionData);
-          await apiService.analyzeSession(sessionResponse.session.id);
-          setAnalysisReady(true);
-        } catch (apiError) {
-          console.warn('API analysis failed, using mock analysis:', apiError);
-          // Fallback to mock analysis
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          setAnalysisReady(true);
+      // Create session in backend
+      const sessionData = {
+        salespersonId: user.id,
+        customerName,
+        customerPhone,
+        transcript,
+        duration: sessionTime,
+        organizationId: user.organizationId,
+        zoneId: user.zoneId,
+        storeId: user.storeId
+      };
+      const sessionResponse = await apiService.createSession(sessionData);
+      // Analyze session
+      await apiService.analyzeSession(sessionResponse.session.id);
+      // Save real session and customer for navigation
+      setAnalysisReady({
+        session: sessionResponse.session,
+        customer: {
+          name: customerName,
+          phone: customerPhone,
+          id: sessionResponse.session.customer // If backend returns customer id
         }
-      } else {
-        // Simulate API call to backend for analysis
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        setAnalysisReady(true);
-      }
+      });
     } catch (error) {
       console.error('Analysis failed:', error);
       alert('Analysis failed. Please try again.');
@@ -216,6 +209,8 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
                   <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
                   <input
                     type="text"
+                    id="customerName"
+                    name="customerName"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     disabled={sessionActive}
@@ -233,6 +228,8 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
                   <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
                   <input
                     type="tel"
+                    id="customerPhone"
+                    name="customerPhone"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     disabled={sessionActive}
@@ -261,7 +258,7 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
             </div>
 
             <div className="flex flex-col sm:flex-row gap-4 mb-6">
-              {!sessionActive ? (
+              {!sessionActive && !sessionSaved ? (
                 <button
                   onClick={startSession}
                   className="flex items-center justify-center px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
@@ -269,7 +266,8 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
                   <Play className="h-5 w-5 mr-2" />
                   Start Sale Session
                 </button>
-              ) : (
+              ) : null}
+              {sessionActive && !sessionSaved && (
                 <button
                   onClick={endSession}
                   className="flex items-center justify-center px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
@@ -278,19 +276,26 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
                   End Session
                 </button>
               )}
-
-              <button
-                onClick={toggleRecording}
-                disabled={!sessionActive}
-                className={`flex items-center justify-center px-6 py-3 rounded-lg transition-colors ${
-                  recording
-                    ? 'bg-red-600 text-white hover:bg-red-700'
-                    : 'bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed'
-                }`}
-              >
-                {recording ? <MicOff className="h-5 w-5 mr-2" /> : <Mic className="h-5 w-5 mr-2" />}
-                {recording ? 'Stop Recording' : 'Start Recording'}
-              </button>
+              {sessionActive && !sessionSaved && (
+                <button
+                  onClick={toggleRecording}
+                  disabled={!sessionActive}
+                  className={`flex items-center justify-center px-6 py-3 rounded-lg transition-colors ${
+                    recording
+                      ? 'bg-red-600 text-white hover:bg-red-700'
+                      : 'bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed'
+                  }`}
+                >
+                  {recording ? <MicOff className="h-5 w-5 mr-2" /> : <Mic className="h-5 w-5 mr-2" />}
+                  {recording ? 'Stop Recording' : 'Start Recording'}
+                </button>
+              )}
+              {sessionSaved && (
+                <div className="flex items-center gap-2 px-6 py-3 bg-green-100 text-green-800 rounded-lg">
+                  <CheckCircle className="h-5 w-5 mr-2" />
+                  <span className="font-semibold">Session saved successfully!</span>
+                </div>
+              )}
             </div>
 
             {/* Recording Indicator */}
@@ -302,36 +307,28 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
             )}
           </div>
 
-          {/* Transcript */}
-          {transcript && (
-            <div className="bg-white p-6 rounded-lg shadow-md mb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Conversation Transcript</h3>
-              <div className="bg-gray-50 p-4 rounded-md max-h-40 overflow-y-auto">
-                <p className="text-sm text-gray-700 whitespace-pre-wrap">{transcript}</p>
-              </div>
+          {/* Transcript (mic only) */}
+          <div className="bg-white p-6 rounded-lg shadow-md mb-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Conversation Transcript</h3>
+            <div className="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-800 min-h-[120px]">
+              {transcript || <span className="text-gray-400">Speak into the mic to record the conversation...</span>}
             </div>
-          )}
+          </div>
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-4">
-            <button
-              onClick={analyzeSession}
-              disabled={!transcript.trim() || analyzing}
-              className="flex items-center justify-center px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-            >
-              {analyzing ? (
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
-              ) : (
-                <BarChart3 className="h-5 w-5 mr-2" />
-              )}
-              {analyzing ? 'Analyzing...' : 'Analyze Sale'}
-            </button>
-
+            {analyzing && (
+              <div className="flex items-center px-6 py-3 bg-purple-100 text-purple-800 rounded-lg">
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-purple-600 mr-2"></div>
+                <span className="font-semibold">Analyzing sale...</span>
+              </div>
+            )}
             {analysisReady && (
               <button
                 onClick={() => onNavigate('analytics', {
-                  customer: { name: customerName, phone: customerPhone },
-                  session: { transcript, duration: sessionTime, date: new Date().toISOString() }
+                  customer: analysisReady.customer,
+                  session: analysisReady.session,
+                  fromCustomerDashboard: true
                 })}
                 className="flex items-center justify-center px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
               >
@@ -339,14 +336,6 @@ const SaleSessionScreen = ({ user, onNavigate }) => {
                 View Analytics
               </button>
             )}
-
-            <button
-              onClick={() => onNavigate('customers')}
-              className="flex items-center justify-center px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              <Users className="h-5 w-5 mr-2" />
-              View Customers
-            </button>
           </div>
         </div>
       </div>

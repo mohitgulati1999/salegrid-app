@@ -2,6 +2,7 @@ const express = require('express');
 const User = require('../models/User');
 
 const router = express.Router();
+const authController = require('../controllers/authController');
 
 // Register/Login user
 router.post('/login', async (req, res) => {
@@ -57,7 +58,7 @@ router.post('/login', async (req, res) => {
       message: error.message
     });
   }
-});
+  });
 
 // Get user profile
 router.get('/profile/:userId', async (req, res) => {
